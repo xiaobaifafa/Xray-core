@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	stdnet "net"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/xiaobaifafa/split-anytls/client"
@@ -21,6 +22,11 @@ import (
 	"google.golang.org/protobuf/types/known/wrapperspb"
 )
 
+const (
+	realityDialTimeout      = 5 * time.Second
+	realityHandshakeTimeout = 8 * time.Second
+)
+
 type Config struct {
 	PeerA       string          `json:"peer_a"`
 	PeerB       string          `json:"peer_b"`
@@ -28,6 +34,8 @@ type Config struct {
 	PSK         string          `json:"psk"`
 	Fingerprint string          `json:"fingerprint"`
 	Insecure    bool            `json:"insecure"`
+	Interface   string          `json:"interface,omitempty"`
+	Mark        int32           `json:"mark,omitempty"`
 	Policy      json.RawMessage `json:"policy,omitempty"`
 }
 
@@ -35,11 +43,21 @@ type Handler struct {
 	client *client.SplitClient
 }
 
-func buildPeerEndpoint(id client.PeerID, pol protocol.PeerPolicy, fallbackAddr, fallbackSNI, fallbackFP string, fallbackInsecure bool) client.PeerEndpoint {
-	addr := pol.Addr
-	if addr == "" {
-		addr = fallbackAddr
+func normalizeRealityFingerprint(fp string) string {
+	fp = strings.ToLower(strings.TrimSpace(fp))
+	if fp == "" || fp == "golang" {
+		return "chrome"
 	}
+	return fp
+}
+
+func buildPeerEndpoint(id client.PeerID, pol protocol.PeerPolicy, fallbackAddr, fallbackSNI, fallbackFP string, fallbackInsecure bool) client.PeerEndpoint {
+	addr := strings.TrimSpace(pol.Addr)
+	if addr == "" {
+		addr = strings.TrimSpace(fallbackAddr)
+	}
+	fallbackSNI = strings.TrimSpace(fallbackSNI)
+	fallbackFP = strings.TrimSpace(fallbackFP)
 	mode := pol.NormalizedSecurityMode()
 	ep := client.PeerEndpoint{
 		ID:           id,
@@ -51,15 +69,15 @@ func buildPeerEndpoint(id client.PeerID, pol protocol.PeerPolicy, fallbackAddr, 
 		if len(ep.ServerNames) == 0 && fallbackSNI != "" {
 			ep.ServerName = fallbackSNI
 		}
-		ep.PublicKey = pol.Reality.PublicKey
+		ep.PublicKey = strings.TrimSpace(pol.Reality.PublicKey)
 		ep.ShortIDs = pol.Reality.ShortIDs
-		ep.Fingerprint = pol.Reality.Fingerprint
+		ep.Fingerprint = strings.TrimSpace(pol.Reality.Fingerprint)
 	} else {
-		ep.ServerName = pol.TLS.ServerName
+		ep.ServerName = strings.TrimSpace(pol.TLS.ServerName)
 		if ep.ServerName == "" {
 			ep.ServerName = fallbackSNI
 		}
-		ep.Fingerprint = pol.TLS.Fingerprint
+		ep.Fingerprint = strings.TrimSpace(pol.TLS.Fingerprint)
 		if pol.TLS.Insecure != nil {
 			ep.TLSInsecure = pol.TLS.Insecure
 		} else {
@@ -73,16 +91,44 @@ func buildPeerEndpoint(id client.PeerID, pol protocol.PeerPolicy, fallbackAddr, 
 	return ep
 }
 
-func dialXrayReality(ctx context.Context, ep client.PeerEndpoint, fingerprint string, _ bool) (stdnet.Conn, error) {
-	pubKey, err := protocol.DecodeRealityKey(ep.PublicKey)
+func buildSocketConfig(iface string, mark int32) *internet.SocketConfig {
+	iface = strings.TrimSpace(iface)
+	if iface == "" && mark == 0 {
+		return nil
+	}
+	return &internet.SocketConfig{
+		Interface: iface,
+		Mark:      mark,
+	}
+}
+
+func dialXrayRealityWithTimeout(
+	ctx context.Context,
+	ep client.PeerEndpoint,
+	fingerprint string,
+	sockopt *internet.SocketConfig,
+	dialTimeout time.Duration,
+	handshakeTimeout time.Duration,
+) (stdnet.Conn, error) {
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	if dialTimeout <= 0 {
+		dialTimeout = realityDialTimeout
+	}
+	if handshakeTimeout <= 0 {
+		handshakeTimeout = realityHandshakeTimeout
+	}
+
+	pubKey, err := protocol.DecodeRealityKey(strings.TrimSpace(ep.PublicKey))
 	if err != nil {
 		return nil, errors.New("invalid reality public_key").Base(err)
 	}
-	sid, err := protocol.ParseShortIDHex(ep.ShortID)
+	sid, err := protocol.ParseShortIDHex(strings.TrimSpace(ep.ShortID))
 	if err != nil {
 		return nil, errors.New("invalid reality short_id").Base(err)
 	}
-	host, portStr, err := stdnet.SplitHostPort(ep.Addr)
+	host, portStr, err := stdnet.SplitHostPort(strings.TrimSpace(ep.Addr))
 	if err != nil {
 		return nil, errors.New("invalid reality peer addr").Base(err)
 	}
@@ -92,22 +138,55 @@ func dialXrayReality(ctx context.Context, ep client.PeerEndpoint, fingerprint st
 	}
 	dest := net.TCPDestination(net.ParseAddress(host), net.Port(portNum))
 
-	dialer := &stdnet.Dialer{Timeout: 5 * time.Second}
-	rawConn, err := dialer.DialContext(ctx, "tcp", ep.Addr)
+	dialCtx, dialCancel := context.WithTimeout(ctx, dialTimeout)
+	rawConn, err := internet.DialSystem(dialCtx, dest, sockopt)
+	dialCancel()
 	if err != nil {
 		return nil, err
 	}
+	if tc, ok := rawConn.(*stdnet.TCPConn); ok {
+		_ = tc.SetNoDelay(true)
+		_ = tc.SetKeepAlive(true)
+		_ = tc.SetKeepAlivePeriod(15 * time.Second)
+	}
+
+	handCtx, handCancel := context.WithTimeout(ctx, handshakeTimeout)
+	defer handCancel()
+	deadline := time.Now().Add(handshakeTimeout)
+	if dl, ok := handCtx.Deadline(); ok && dl.Before(deadline) {
+		deadline = dl
+	}
+	_ = rawConn.SetDeadline(deadline)
+
+	cancelDone := make(chan struct{})
+	stopCancel := context.AfterFunc(handCtx, func() {
+		defer close(cancelDone)
+		_ = rawConn.Close()
+	})
+
 	rCfg := &xreality.Config{
-		ServerName:  ep.ServerName,
-		Fingerprint: fingerprint,
+		ServerName:  strings.TrimSpace(ep.ServerName),
+		Fingerprint: normalizeRealityFingerprint(fingerprint),
 		PublicKey:   pubKey,
 		ShortId:     sid[:],
 	}
-	rConn, err := xreality.UClient(rawConn, rCfg, ctx, dest)
+	rConn, err := xreality.UClient(rawConn, rCfg, handCtx, dest)
 	if err != nil {
+		if !stopCancel() {
+			<-cancelDone
+		}
 		_ = rawConn.Close()
 		return nil, err
 	}
+	if !stopCancel() {
+		<-cancelDone
+		_ = rConn.Close()
+		if handCtx.Err() != nil {
+			return nil, handCtx.Err()
+		}
+		return nil, context.Canceled
+	}
+	_ = rawConn.SetDeadline(time.Time{})
 	return rConn, nil
 }
 
@@ -123,20 +202,25 @@ func New(ctx context.Context, raw *wrapperspb.BytesValue) (*Handler, error) {
 	if err != nil {
 		return nil, errors.New("invalid split-anytls policy").Base(err)
 	}
-	fp := cfg.Fingerprint
+	fp := strings.TrimSpace(cfg.Fingerprint)
 	if fp == "" {
 		fp = "chrome"
 	}
 
 	epA := buildPeerEndpoint(client.PeerA, pol.Peers.PeerA, cfg.PeerA, cfg.SNI, fp, cfg.Insecure)
 	epB := buildPeerEndpoint(client.PeerB, pol.Peers.PeerB, cfg.PeerB, cfg.SNI, fp, cfg.Insecure)
-	if epA.Addr == "" || epB.Addr == "" {
-		return nil, errors.New("split-anytls requires both peer_a and peer_b addresses")
+	if epA.Addr == "" && epB.Addr == "" {
+		return nil, errors.New("split-anytls requires at least one peer address (peer_a or peer_b)")
 	}
 	pol.Peers.PeerA.Addr = epA.Addr
 	pol.Peers.PeerB.Addr = epB.Addr
 	if err := pol.ValidateClient(); err != nil {
 		return nil, errors.New("invalid split-anytls client policy").Base(err)
+	}
+
+	sockopt := buildSocketConfig(cfg.Interface, cfg.Mark)
+	peerDialer := func(dialCtx context.Context, ep client.PeerEndpoint, fingerprint string, _ bool) (stdnet.Conn, error) {
+		return dialXrayRealityWithTimeout(dialCtx, ep, fingerprint, sockopt, realityDialTimeout, realityHandshakeTimeout)
 	}
 
 	sc, err := client.NewSplitClient(client.ClientConfig{
@@ -146,7 +230,7 @@ func New(ctx context.Context, raw *wrapperspb.BytesValue) (*Handler, error) {
 		Fingerprint: fp,
 		TLSInsecure: cfg.Insecure,
 		Policy:      pol,
-		PeerDialer:  dialXrayReality,
+		PeerDialer:  peerDialer,
 	})
 	if err != nil {
 		return nil, errors.New("failed to init split-anytls client").Base(err)
@@ -186,7 +270,12 @@ func (h *Handler) Process(ctx context.Context, link *transport.Link, dialer inte
 		return buf.Copy(link.Reader, buf.NewWriter(stream))
 	}
 	responseDone := func() error {
-		defer common.Close(link.Writer)
+		defer func() {
+			_ = common.Close(link.Writer)
+			if netType == protocol.NetUDP {
+				common.Interrupt(link.Reader)
+			}
+		}()
 		return buf.Copy(buf.NewReader(stream), link.Writer)
 	}
 	return task.Run(ctx, requestDone, responseDone)

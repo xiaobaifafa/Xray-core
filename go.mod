@@ -18,7 +18,7 @@ require (
 	github.com/sagernet/sing-shadowsocks v0.2.7
 	github.com/stretchr/testify v1.11.1
 	github.com/vishvananda/netlink v1.3.1
-	github.com/xiaobaifafa/split-anytls v1.0.3-proto.0.20261221124435-906ef9a029dd
+	github.com/xiaobaifafa/split-anytls v1.0.3-proto.0.20261221134733-a13ac5310185
 	github.com/xtls/reality v0.0.0-20260322125925-9234c772ba8f
 	go4.org/netipx v0.0.0-20231129151722-fdeea329fbba
 	golang.org/x/crypto v0.49.0

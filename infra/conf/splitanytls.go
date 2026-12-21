@@ -14,6 +14,8 @@ type SplitAnyTLSConfig struct {
 	PSK         string          `json:"psk"`
 	Fingerprint string          `json:"fingerprint"`
 	Insecure    bool            `json:"insecure"`
+	Interface   string          `json:"interface,omitempty"`
+	Mark        int32           `json:"mark,omitempty"`
 	Policy      json.RawMessage `json:"policy,omitempty"`
 }
 

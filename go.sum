@@ -65,8 +65,8 @@ github.com/vishvananda/netlink v1.3.1 h1:3AEMt62VKqz90r0tmNhog0r/PpWKmrEShJU0wJW
 github.com/vishvananda/netlink v1.3.1/go.mod h1:ARtKouGSTGchR8aMwmkzC0qiNPrrWO5JS/XMVl45+b4=
 github.com/vishvananda/netns v0.0.5 h1:DfiHV+j8bA32MFM7bfEunvT8IAqQ/NzSJHtcmW5zdEY=
 github.com/vishvananda/netns v0.0.5/go.mod h1:SpkAiCQRtJ6TvvxPnOSyH3BMl6unz3xZlaprSwhNNJM=
-github.com/xiaobaifafa/split-anytls v1.0.3-proto.0.20261221124435-906ef9a029dd h1:R1liPYs+w6jn0ih9sk5uAxZrLxR8Xa14mBs9gCC9qII=
-github.com/xiaobaifafa/split-anytls v1.0.3-proto.0.20261221124435-906ef9a029dd/go.mod h1:+zym+onW++LpHVcEwr9iOTjCnM+yY9XCi/RFRu0AxTI=
+github.com/xiaobaifafa/split-anytls v1.0.3-proto.0.20261221134733-a13ac5310185 h1:34/xOgmYhqnhIY3SVNo++j5vIYC0OH7wzudHFrU3nQ8=
+github.com/xiaobaifafa/split-anytls v1.0.3-proto.0.20261221134733-a13ac5310185/go.mod h1:+zym+onW++LpHVcEwr9iOTjCnM+yY9XCi/RFRu0AxTI=
 github.com/xtls/reality v0.0.0-20260322125925-9234c772ba8f h1:iy2JRioxmUpoJ3SzbFPyTxHZMbR/rSHP7dOOgYaq1O8=
 github.com/xtls/reality v0.0.0-20260322125925-9234c772ba8f/go.mod h1:DsJblcWDGt76+FVqBVwbwRhxyyNJsGV48gJLch0OOWI=
 github.com/yuin/goldmark v1.4.1/go.mod h1:mwnBkeHKe2W/ZEtQ+71ViKU8L12m81fl3OWwC1Zlc8k=
