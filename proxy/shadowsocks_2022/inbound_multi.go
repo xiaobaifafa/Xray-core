@@ -246,6 +246,7 @@ func (i *MultiUserInbound) NewConnection(ctx context.Context, conn net.Conn, met
 	if err != nil {
 		return err
 	}
+	defer common.Close(link.Writer)
 	return singbridge.CopyConn(ctx, conn, link, conn)
 }
 
@@ -267,6 +268,7 @@ func (i *MultiUserInbound) NewPacketConnection(ctx context.Context, conn N.Packe
 	if err != nil {
 		return err
 	}
+	defer common.Close(link.Writer)
 	outConn := &singbridge.PacketConnWrapper{
 		Reader: link.Reader,
 		Writer: link.Writer,

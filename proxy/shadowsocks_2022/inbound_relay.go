@@ -142,6 +142,7 @@ func (i *RelayInbound) NewConnection(ctx context.Context, conn net.Conn, metadat
 	if err != nil {
 		return err
 	}
+	defer common.Close(link.Writer)
 	return singbridge.CopyConn(ctx, nil, link, conn)
 }
 
@@ -166,6 +167,7 @@ func (i *RelayInbound) NewPacketConnection(ctx context.Context, conn N.PacketCon
 	if err != nil {
 		return err
 	}
+	defer common.Close(link.Writer)
 	outConn := &singbridge.PacketConnWrapper{
 		Reader: link.Reader,
 		Writer: link.Writer,

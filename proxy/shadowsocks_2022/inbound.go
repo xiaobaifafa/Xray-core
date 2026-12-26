@@ -119,6 +119,7 @@ func (i *Inbound) NewConnection(ctx context.Context, conn net.Conn, metadata M.M
 	if err != nil {
 		return err
 	}
+	defer common.Close(link.Writer)
 	return singbridge.CopyConn(ctx, nil, link, conn)
 }
 
@@ -141,6 +142,7 @@ func (i *Inbound) NewPacketConnection(ctx context.Context, conn N.PacketConn, me
 	if err != nil {
 		return err
 	}
+	defer common.Close(link.Writer)
 	outConn := &singbridge.PacketConnWrapper{
 		Reader: link.Reader,
 		Writer: link.Writer,
